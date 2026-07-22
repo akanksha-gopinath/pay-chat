@@ -1,6 +1,7 @@
 package com.chat.pubsub;
 
 import com.chat.model.ConversationId;
+import com.chat.model.UserId;
 
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -10,7 +11,9 @@ public final class SubscriptionManager {
 
     private final RedisSubscriber subscriber;
     private final ConcurrentHashMap<ConversationId, AtomicInteger> refCounts = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<UserId, AtomicInteger> presenceRefCounts = new ConcurrentHashMap<>();
     private final Set<ConversationId> activeSubscriptions = ConcurrentHashMap.newKeySet();
+    private final Set<UserId> activePresenceSubscriptions = ConcurrentHashMap.newKeySet();
 
     public SubscriptionManager(RedisSubscriber subscriber) {
         this.subscriber = subscriber;
@@ -35,5 +38,22 @@ public final class SubscriptionManager {
 
     public boolean isSubscribed(ConversationId convId) {
         return activeSubscriptions.contains(convId);
+    }
+
+    public void subscribeToPresence(UserId userId) {
+        AtomicInteger count = presenceRefCounts.computeIfAbsent(userId, k -> new AtomicInteger(0));
+        if (count.incrementAndGet() == 1) {
+            activePresenceSubscriptions.add(userId);
+            subscriber.subscribe("chat:presence:" + userId.value());
+        }
+    }
+
+    public void unsubscribeFromPresence(UserId userId) {
+        AtomicInteger count = presenceRefCounts.get(userId);
+        if (count != null && count.decrementAndGet() <= 0) {
+            activePresenceSubscriptions.remove(userId);
+            presenceRefCounts.remove(userId);
+            subscriber.unsubscribe("chat:presence:" + userId.value());
+        }
     }
 }

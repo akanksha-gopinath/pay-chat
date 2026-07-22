@@ -9,7 +9,6 @@ import com.chat.dynamo.DynamoClientProvider;
 import com.chat.factory.DirectConversationFactory;
 import com.chat.factory.GroupConversationFactory;
 import com.chat.handler.*;
-import com.chat.presence.PresenceHeartbeatTask;
 import com.chat.presence.PresenceManager;
 import com.chat.pubsub.IncomingMessageRouter;
 import com.chat.pubsub.RedisSubscriber;
@@ -28,8 +27,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.util.concurrent.Executors;
-import java.util.concurrent.ScheduledExecutorService;
-import java.util.concurrent.TimeUnit;
 
 public final class ChatServer {
 
@@ -37,7 +34,6 @@ public final class ChatServer {
     private static RedisSubscriber redisSubscriber;
     private static RedisConnectionPool redisPool;
     private static DynamoDbClient dynamoClient;
-    private static ScheduledExecutorService heartbeatScheduler;
 
     public static void main(String[] args) throws Exception {
         ServerConfig config = ServerConfig.fromEnv();
@@ -71,6 +67,8 @@ public final class ChatServer {
         IncomingMessageRouter router = new IncomingMessageRouter(registry, membershipRepo);
         redisSubscriber = new RedisSubscriber(redisPool, router, presenceManager, routerExecutor);
         SubscriptionManager subscriptionManager = new SubscriptionManager(redisSubscriber);
+        router.setSubscriptionManager(subscriptionManager);
+        router.setPresenceManager(presenceManager);
 
         // Delivery
         RedisDeliveryStrategy redisDelivery = new RedisDeliveryStrategy(redisPool);
@@ -84,7 +82,7 @@ public final class ChatServer {
             new CreateConversationHandler(
                 new DirectConversationFactory(),
                 new GroupConversationFactory(),
-                conversationRepo, membershipRepo, subscriptionManager, registry));
+                conversationRepo, membershipRepo, subscriptionManager, registry, redisPool));
         dispatcher.register(FetchHistoryCommand.class, new FetchHistoryHandler(messageRepo));
         dispatcher.register(TypingCommand.class, new TypingHandler(redisPool));
         dispatcher.register(HeartbeatCommand.class, new HeartbeatHandler(presenceManager));
@@ -95,21 +93,10 @@ public final class ChatServer {
         wsServer = new ChatWebSocketServer(
             config.wsPort(), dispatcher, parser, registry,
             presenceManager, membershipRepo, conversationRepo, subscriptionManager);
-        presenceManager.addObserver(wsServer);
         wsServer.start();
 
         // Redis subscriber
         redisSubscriber.start();
-
-        // Heartbeat scheduler
-        heartbeatScheduler = Executors.newSingleThreadScheduledExecutor(r -> {
-            Thread t = new Thread(r, "heartbeat");
-            t.setDaemon(true);
-            return t;
-        });
-        heartbeatScheduler.scheduleAtFixedRate(
-            new PresenceHeartbeatTask(registry, presenceManager),
-            15, 15, TimeUnit.SECONDS);
 
         // HTTP server for static files
         startHttpServer(config.httpPort());
@@ -119,10 +106,6 @@ public final class ChatServer {
             System.out.println("Shutting down...");
             try { wsServer.stop(1000); } catch (Exception e) { /* ignore */ }
             redisSubscriber.stop();
-            for (var userId : registry.allConnectedUsers()) {
-                presenceManager.markOffline(userId);
-            }
-            heartbeatScheduler.shutdown();
             routerExecutor.shutdown();
             redisPool.close();
             dynamoClient.close();

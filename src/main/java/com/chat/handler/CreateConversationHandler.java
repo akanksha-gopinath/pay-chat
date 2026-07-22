@@ -8,11 +8,13 @@ import com.chat.model.ConversationId;
 import com.chat.model.ConversationType;
 import com.chat.model.UserId;
 import com.chat.pubsub.SubscriptionManager;
+import com.chat.redis.RedisConnectionPool;
 import com.chat.repository.ConversationRepository;
 import com.chat.repository.DynamoConversationRepository;
 import com.chat.repository.MembershipRepository;
 import com.chat.websocket.ConnectionRegistry;
 import org.java_websocket.WebSocket;
+import redis.clients.jedis.Jedis;
 
 import java.util.*;
 
@@ -24,19 +26,22 @@ public final class CreateConversationHandler implements CommandHandler<CreateCon
     private final MembershipRepository membershipRepo;
     private final SubscriptionManager subscriptionManager;
     private final ConnectionRegistry registry;
+    private final RedisConnectionPool redisPool;
 
     public CreateConversationHandler(ConversationFactory directFactory,
                                      ConversationFactory groupFactory,
                                      ConversationRepository conversationRepo,
                                      MembershipRepository membershipRepo,
                                      SubscriptionManager subscriptionManager,
-                                     ConnectionRegistry registry) {
+                                     ConnectionRegistry registry,
+                                     RedisConnectionPool redisPool) {
         this.directFactory = directFactory;
         this.groupFactory = groupFactory;
         this.conversationRepo = conversationRepo;
         this.membershipRepo = membershipRepo;
         this.subscriptionManager = subscriptionManager;
         this.registry = registry;
+        this.redisPool = redisPool;
     }
 
     @Override
@@ -81,9 +86,9 @@ public final class CreateConversationHandler implements CommandHandler<CreateCon
         // Subscribe this server to the new conversation channel
         subscriptionManager.subscribeToConversation(conv.id());
 
-        // Notify all participants who are locally connected
+        // Publish to global events channel so all nodes can subscribe and notify their local users
         List<String> memberIds = cmd.participants().stream().map(UserId::value).toList();
-        String response = JsonCodec.toJson(Map.of(
+        String event = JsonCodec.toJson(Map.of(
             "type", "CONVERSATION_CREATED",
             "clientReqId", cmd.clientReqId(),
             "conversation", Map.of(
@@ -94,10 +99,8 @@ public final class CreateConversationHandler implements CommandHandler<CreateCon
             )
         ));
 
-        for (UserId participant : cmd.participants()) {
-            for (WebSocket ws : registry.getConnections(participant)) {
-                ws.send(response);
-            }
+        try (Jedis jedis = redisPool.getConnection()) {
+            jedis.publish("chat:events", event);
         }
     }
 }

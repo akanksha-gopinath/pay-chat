@@ -6,7 +6,6 @@ import com.chat.handler.CommandDispatcher;
 import com.chat.json.JsonCodec;
 import com.chat.model.*;
 import com.chat.presence.PresenceManager;
-import com.chat.presence.PresenceObserver;
 import com.chat.pubsub.SubscriptionManager;
 import com.chat.repository.ConversationRepository;
 import com.chat.repository.MembershipRepository;
@@ -18,7 +17,7 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.*;
 
-public final class ChatWebSocketServer extends WebSocketServer implements PresenceObserver {
+public final class ChatWebSocketServer extends WebSocketServer {
 
     private final CommandDispatcher dispatcher;
     private final CommandParser parser;
@@ -65,6 +64,16 @@ public final class ChatWebSocketServer extends WebSocketServer implements Presen
         Set<ConversationId> conversations = membershipRepo.getConversationsForUser(userId);
         for (ConversationId convId : conversations) {
             subscriptionManager.subscribeToConversation(convId);
+        }
+
+        // Subscribe to presence channels of all contacts
+        for (ConversationId convId : conversations) {
+            Set<UserId> members = membershipRepo.getMembers(convId);
+            for (UserId member : members) {
+                if (!member.equals(userId)) {
+                    subscriptionManager.subscribeToPresence(member);
+                }
+            }
         }
 
         // Build initial state
@@ -140,6 +149,16 @@ public final class ChatWebSocketServer extends WebSocketServer implements Presen
                 for (ConversationId convId : conversations) {
                     subscriptionManager.unsubscribeFromConversation(convId);
                 }
+
+                // Unsubscribe from presence channels of contacts
+                for (ConversationId convId : conversations) {
+                    Set<UserId> members = membershipRepo.getMembers(convId);
+                    for (UserId member : members) {
+                        if (!member.equals(userId)) {
+                            subscriptionManager.unsubscribeFromPresence(member);
+                        }
+                    }
+                }
             }
             System.out.println("User disconnected: " + userId.value());
         }
@@ -156,31 +175,6 @@ public final class ChatWebSocketServer extends WebSocketServer implements Presen
     @Override
     public void onStart() {
         System.out.println("WebSocket server started on port " + getPort());
-    }
-
-    // PresenceObserver implementation
-    @Override
-    public void onPresenceChange(UserId userId, PresenceStatus newStatus) {
-        String json = JsonCodec.toJson(Map.of(
-            "type", "PRESENCE",
-            "userId", userId.value(),
-            "status", newStatus.name()
-        ));
-
-        // Notify locally connected users who share a conversation with this user
-        Set<ConversationId> convs = membershipRepo.getConversationsForUser(userId);
-        Set<UserId> notified = new HashSet<>();
-
-        for (ConversationId convId : convs) {
-            Set<UserId> members = membershipRepo.getMembers(convId);
-            for (UserId member : members) {
-                if (member.equals(userId) || notified.contains(member)) continue;
-                notified.add(member);
-                for (WebSocket ws : registry.getConnections(member)) {
-                    ws.send(json);
-                }
-            }
-        }
     }
 
     private Map<String, String> parseQueryParams(String resource) {

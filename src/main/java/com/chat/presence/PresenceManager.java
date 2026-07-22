@@ -6,17 +6,14 @@ import com.chat.redis.RedisConnectionPool;
 import redis.clients.jedis.Jedis;
 
 import java.util.HashMap;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CopyOnWriteArrayList;
 
 public final class PresenceManager {
 
     private static final int PRESENCE_TTL_SECONDS = 30;
     private static final PresenceManager INSTANCE = new PresenceManager();
 
-    private final List<PresenceObserver> observers = new CopyOnWriteArrayList<>();
     private RedisConnectionPool redisPool;
 
     private PresenceManager() {}
@@ -32,15 +29,13 @@ public final class PresenceManager {
     public void markOnline(UserId userId) {
         try (Jedis jedis = redisPool.getConnection()) {
             jedis.setex("presence:" + userId.value(), PRESENCE_TTL_SECONDS, "ONLINE");
+            jedis.publish("chat:presence:" + userId.value(), "ONLINE");
         }
-        notifyObservers(userId, PresenceStatus.ONLINE);
     }
 
     public void markOffline(UserId userId) {
-        try (Jedis jedis = redisPool.getConnection()) {
-            jedis.del("presence:" + userId.value());
-        }
-        notifyObservers(userId, PresenceStatus.OFFLINE);
+        // Don't delete the key — let TTL expire naturally.
+        // Another node may still be heartbeating for this user.
     }
 
     public void refreshHeartbeat(UserId userId) {
@@ -75,24 +70,12 @@ public final class PresenceManager {
         return result;
     }
 
-    public void addObserver(PresenceObserver observer) {
-        observers.add(observer);
-    }
-
-    public void removeObserver(PresenceObserver observer) {
-        observers.remove(observer);
-    }
-
     public void notifyPresenceExpired(String expiredKey) {
         if (expiredKey.startsWith("presence:")) {
             String userIdStr = expiredKey.substring("presence:".length());
-            notifyObservers(new UserId(userIdStr), PresenceStatus.OFFLINE);
-        }
-    }
-
-    private void notifyObservers(UserId userId, PresenceStatus status) {
-        for (PresenceObserver observer : observers) {
-            observer.onPresenceChange(userId, status);
+            try (Jedis jedis = redisPool.getConnection()) {
+                jedis.publish("chat:presence:" + userIdStr, "OFFLINE");
+            }
         }
     }
 }

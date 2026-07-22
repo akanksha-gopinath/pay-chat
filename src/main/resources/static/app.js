@@ -14,7 +14,8 @@ class ChatClient {
 
     connect(userId) {
         this.userId = userId;
-        const wsUrl = `ws://${location.hostname}:8081/ws?userId=${userId}`;
+        const wsPort = parseInt(location.port) + 1;
+        const wsUrl = `ws://${location.hostname}:${wsPort}/ws?userId=${userId}`;
         this.ws = new WebSocket(wsUrl);
 
         this.ws.onopen = () => {

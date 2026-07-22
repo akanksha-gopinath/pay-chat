@@ -3,10 +3,40 @@ services:
     image: redis:7-alpine
     ports:
       - "6379:6379"
-    command: redis-server --notify-keyspace-events Kx
+    command: redis-server --notify-keyspace-events Ex
 
   dynamodb-local:
     image: amazon/dynamodb-local:latest
     ports:
       - "8000:8000"
     command: -jar DynamoDBLocal.jar -sharedDb -inMemory
+
+  chat-server-1:
+    build: .
+    ports:
+      - "9080:9080"
+      - "9081:9081"
+    environment:
+      HTTP_PORT: 9080
+      WS_PORT: 9081
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      DYNAMO_ENDPOINT: http://dynamodb-local:8000
+    depends_on:
+      - redis
+      - dynamodb-local
+
+  chat-server-2:
+    build: .
+    ports:
+      - "9082:9082"
+      - "9083:9083"
+    environment:
+      HTTP_PORT: 9082
+      WS_PORT: 9083
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      DYNAMO_ENDPOINT: http://dynamodb-local:8000
+    depends_on:
+      - redis
+      - dynamodb-local

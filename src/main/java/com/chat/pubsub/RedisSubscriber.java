@@ -74,7 +74,11 @@ public final class RedisSubscriber {
                     @Override
                     public void onMessage(String channel, String message) {
                         routerExecutor.submit(() -> {
-                            if (channel.startsWith("chat:typing:")) {
+                            if ("chat:events".equals(channel)) {
+                                router.routeEvent(message);
+                            } else if (channel.startsWith("chat:presence:")) {
+                                router.routePresence(channel, message);
+                            } else if (channel.startsWith("chat:typing:")) {
                                 router.routeTyping(channel, message);
                             } else {
                                 router.route(channel, message);
@@ -83,12 +87,9 @@ public final class RedisSubscriber {
                     }
                 };
 
-                if (!currentChannels.isEmpty()) {
-                    jedis.subscribe(pubSub, currentChannels.toArray(new String[0]));
-                } else {
-                    // Subscribe to a placeholder channel until real channels are added
-                    jedis.subscribe(pubSub, "__chat_placeholder__");
-                }
+                // Always subscribe to the global events channel
+                currentChannels.add("chat:events");
+                jedis.subscribe(pubSub, currentChannels.toArray(new String[0]));
             } catch (Exception e) {
                 if (running) {
                     System.err.println("Redis subscriber disconnected, reconnecting in 2s: " + e.getMessage());
