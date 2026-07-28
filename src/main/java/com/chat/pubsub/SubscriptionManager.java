@@ -7,6 +7,14 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
+/**
+ * Ref-counting layer between application logic and RedisSubscriber.
+ *
+ * Multiple users on the same node may be in the same conversation. This class ensures
+ * each Redis channel is subscribed exactly once per node, regardless of how many local
+ * users need it. The actual Redis subscribe/unsubscribe only fires when the ref-count
+ * transitions to/from zero.
+ */
 public final class SubscriptionManager {
 
     private final RedisSubscriber subscriber;

@@ -6,6 +6,13 @@ import org.java_websocket.WebSocket;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Tracks the mapping between users and their open WebSocket connections on THIS node only.
+ *
+ * A user can have multiple connections (multiple tabs/devices), so it's UserId → Set<WebSocket>.
+ * This is purely local — it has no awareness of connections on other chat-server nodes.
+ * Used by IncomingMessageRouter to determine which local sockets to push messages to.
+ */
 public final class ConnectionRegistry {
 
     private static final ConnectionRegistry INSTANCE = new ConnectionRegistry();

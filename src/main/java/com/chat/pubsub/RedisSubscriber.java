@@ -9,12 +9,25 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 
+/**
+ * Core Redis Pub/Sub listener for this server node.
+ *
+ * Runs two daemon threads, each with its own dedicated Redis connection:
+ *   1. Message subscriber — listens to chat, typing, presence, and event channels.
+ *      Channels are added/removed dynamically as users connect/disconnect.
+ *   2. Presence subscriber — listens to Redis keyspace notifications for expired keys
+ *      (used to detect users going offline when their TTL key expires).
+ *
+ * Messages received from Redis are dispatched to a routerExecutor thread pool
+ * to avoid blocking the subscriber's read loop.
+ */
 public final class RedisSubscriber {
 
     private final RedisConnectionPool redisPool;
     private final IncomingMessageRouter router;
     private final PresenceManager presenceManager;
     private final ExecutorService routerExecutor;
+    // Tracks all channels this node is currently subscribed to (thread-safe)
     private final Set<String> currentChannels = ConcurrentHashMap.newKeySet();
     private volatile boolean running = true;
     private volatile JedisPubSub pubSub;
@@ -48,6 +61,10 @@ public final class RedisSubscriber {
         }
     }
 
+    /**
+     * Dynamically add channels to the live subscription without restarting the thread.
+     * Safe to call from any thread — JedisPubSub.subscribe() is thread-safe.
+     */
     public void subscribe(String... channels) {
         for (String ch : channels) {
             currentChannels.add(ch);
@@ -57,6 +74,10 @@ public final class RedisSubscriber {
         }
     }
 
+    /**
+     * Dynamically remove channels from the live subscription.
+     * The subscriber thread continues running for remaining channels.
+     */
     public void unsubscribe(String... channels) {
         for (String ch : channels) {
             currentChannels.remove(ch);
@@ -66,6 +87,7 @@ public final class RedisSubscriber {
         }
     }
 
+    // Reconnect loop: if the connection drops, waits 2s and re-subscribes to all currentChannels.
     private void runMessageSubscriber() {
         while (running) {
             try {

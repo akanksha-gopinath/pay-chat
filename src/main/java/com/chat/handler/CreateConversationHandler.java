@@ -18,6 +18,16 @@ import redis.clients.jedis.Jedis;
 
 import java.util.*;
 
+/**
+ * Handles conversation creation (direct or group).
+ *
+ * Flow:
+ *   1. For direct chats, checks if conversation already exists (dedup).
+ *   2. Persists conversation + membership to DynamoDB.
+ *   3. Subscribes this node to the new conversation's Redis channels.
+ *   4. Publishes CONVERSATION_CREATED to "chat:events" so other nodes can
+ *      auto-subscribe if they have participants connected locally.
+ */
 public final class CreateConversationHandler implements CommandHandler<CreateConversationCommand> {
 
     private final ConversationFactory directFactory;

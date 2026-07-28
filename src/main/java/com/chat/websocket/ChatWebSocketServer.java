@@ -17,6 +17,17 @@ import java.net.InetSocketAddress;
 import java.net.URI;
 import java.util.*;
 
+/**
+ * WebSocket server handling client connections and command dispatch.
+ *
+ * On connect: registers the user, marks them online, subscribes this node to all
+ * their conversation and presence channels, and sends initial state (conversations + presence map).
+ *
+ * On message: parses the JSON command and dispatches to the appropriate handler.
+ *
+ * On close: unregisters, and if no other connections remain for that user on this node,
+ * unsubscribes from their channels and marks them offline.
+ */
 public final class ChatWebSocketServer extends WebSocketServer {
 
     private final CommandDispatcher dispatcher;

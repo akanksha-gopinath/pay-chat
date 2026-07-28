@@ -16,6 +16,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Routes messages received from Redis Pub/Sub to locally-connected WebSocket clients.
+ *
+ * When RedisSubscriber receives a message, it hands it to this router (via routerExecutor)
+ * which determines which local WebSocket connections should receive it and pushes the JSON
+ * payload directly. Also handles cluster-wide events like new conversation creation —
+ * auto-subscribing this node if any participant is locally connected.
+ */
 public final class IncomingMessageRouter {
 
     private final ConnectionRegistry registry;

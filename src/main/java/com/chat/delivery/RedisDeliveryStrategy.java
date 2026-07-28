@@ -8,6 +8,13 @@ import redis.clients.jedis.Jedis;
 
 import java.util.Map;
 
+/**
+ * Publishes chat messages to Redis Pub/Sub for cross-node delivery.
+ *
+ * When a user sends a message, this publishes it to "chat:conv:<conversationId>".
+ * All nodes subscribed to that channel (via RedisSubscriber) will receive it and
+ * route it to their locally-connected participants.
+ */
 public final class RedisDeliveryStrategy implements DeliveryStrategy {
 
     private final RedisConnectionPool redisPool;

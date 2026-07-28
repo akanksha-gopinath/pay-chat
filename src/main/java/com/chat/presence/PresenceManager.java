@@ -9,6 +9,17 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Manages user online/offline presence using Redis keys with TTL.
+ *
+ * Strategy: each online user has a Redis key "presence:<userId>" with a 30s TTL.
+ * A periodic heartbeat refreshes the TTL. If a server crashes or the user disconnects
+ * without cleanup, the key simply expires — Redis fires a keyspace notification, and
+ * all nodes are informed the user went offline. This makes presence self-healing.
+ *
+ * Publishes presence changes to "chat:presence:<userId>" so other nodes can notify
+ * interested users in real-time.
+ */
 public final class PresenceManager {
 
     private static final int PRESENCE_TTL_SECONDS = 30;

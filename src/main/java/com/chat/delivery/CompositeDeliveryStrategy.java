@@ -3,6 +3,10 @@ package com.chat.delivery;
 import com.chat.model.ConversationId;
 import com.chat.model.Message;
 
+/**
+ * Wraps delivery strategies into a single interface. Currently delegates to Redis only.
+ * Extensible for future strategies (e.g. push notifications, local-only delivery).
+ */
 public final class CompositeDeliveryStrategy implements DeliveryStrategy {
 
     private final RedisDeliveryStrategy redis;
